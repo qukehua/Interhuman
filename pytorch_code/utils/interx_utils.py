@@ -2,7 +2,7 @@ import numpy as np
 import torch
 from data.body_model.body_model import BodyModel
 from data.body_model.lbs import batch_rodrigues
-import data.rotation_conversions as geometry
+import utils.rotation_conversions as geometry
 
 
 def get_joint_offsets(J, parents):

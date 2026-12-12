@@ -1,6 +1,6 @@
 import torch
 from utils.paramUtil import t2m_kinematic_chain as kinematic_chain
-from data.quaternion import cont6d_to_matrix, qbetween
+from utils.quaternion import cont6d_to_matrix, qbetween
 from utils.utils import MotionNormalizerTorch, fid_l, fid_r, face_joint_indx
 from utils.interx_utils import InterxKinematics
 
