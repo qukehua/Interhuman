@@ -207,3 +207,7 @@ marimo/_lsp/
 __marimo__/
 
 Thumbs.db
+
+# Local datasets
+/pytorch_code/data/InterHuman/
+/pytorch_code/data/InterX/
