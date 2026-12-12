@@ -208,7 +208,6 @@ __marimo__/
 
 Thumbs.db
 
-# Local datasets and pretrained weights
+# Local datasets
 /pytorch_code/data/InterHuman/
 /pytorch_code/data/InterX/
-/pytorch_code/checkpoints/
