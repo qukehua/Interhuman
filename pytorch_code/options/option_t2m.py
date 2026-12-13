@@ -65,6 +65,9 @@ def get_args_parser(is_train=False):
     parser.add_argument('--print-iter', default=200, type=int, help='print frequency')
     parser.add_argument('--eval-iter', default=200, type=int, help='evaluation frequency')
     parser.add_argument('--seed', default=10107, type=int, help='seed for initializing training. ')
+
+    from utils.swanlab_utils import add_swanlab_args
+    add_swanlab_args(parser)
     
     ## generator
     parser.add_argument("--cond_scale", default=3, type=float, help="For classifier-free sampling - specifies the s parameter, as defined in the paper.")

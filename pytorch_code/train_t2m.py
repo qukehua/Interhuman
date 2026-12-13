@@ -20,6 +20,7 @@ from models.mask_transformer import t2m_trans as trans
 from utils.utils import is_float, is_number, fixseed
 import utils.eval_t2hh as eval_t2hh
 import utils.utils_model as utils_model
+from utils.swanlab_utils import finish_swanlab, init_swanlab, wrap_writer
 
 
 # https://github.com/openai/CLIP/issues/111
@@ -91,7 +92,11 @@ os.makedirs(opt.save_root_dir, exist_ok=True)
 ##### ---- Logger ---- #####
 logger = utils_model.get_logger(opt.save_root_dir)
 writer = SummaryWriter(opt.save_root_dir)
+swanlab_on = init_swanlab(opt, stage='t2m')
+writer = wrap_writer(writer, swanlab_on)
 logger.info(json.dumps(vars(opt), indent=4, sort_keys=True))
+if swanlab_on:
+    logger.info('SwanLab tracking enabled')
 
 unit_length = 2**opt.down_t
 if opt.dataname == 'InterHuman':
@@ -258,3 +263,6 @@ for nb_iter in tqdm(range(start_nb_iter, opt.total_iter + 1), position=0, leave=
     # Stop all devices
     if nb_iter == opt.total_iter:
         break
+
+finish_swanlab()
+

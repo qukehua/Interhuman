@@ -10,10 +10,32 @@ This directory contains the PyTorch implementation of InterDist. It supports VQ-
 ```bash
 conda env create -f environment.yml
 conda activate t2m
-pip install gdown
+pip install gdown swanlab
 ```
 
 This environment is based on Python 3.9.19, PyTorch 2.3.1, and CUDA 12.1. Adjust the relevant dependencies to match your local CUDA and driver versions.
+
+### SwanLab (optional)
+
+Training scripts can sync metrics to [SwanLab](https://swanlab.cn/). First log in once:
+
+```bash
+swanlab login
+```
+
+Then append `--swanlab` to any training command. Examples:
+
+```bash
+python train_vq.py --gpu_id 0 --dataname InterHuman --ex_loss \
+    --exp_name interh_vq_model --swanlab
+
+python train_t2m.py --gpu_id 0 --dataname InterX \
+    --vq_model_pth ./checkpoints/inter_x_vq_model.pth \
+    --exp_name inter_x_t2m_model --swanlab \
+    --swanlab_project InterDist --swanlab_mode cloud
+```
+
+Useful flags: `--swanlab_project`, `--swanlab_exp_name`, `--swanlab_mode {cloud,local,disabled}`. Use `--swanlab_mode local` for offline runs without cloud sync.
 
 ## Data Preparation
 

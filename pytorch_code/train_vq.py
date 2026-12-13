@@ -16,6 +16,7 @@ from models.losses import Geometric_Losses
 from utils.utils import fixseed
 from utils import eval_t2hh as eval_t2hh
 from utils import utils_model as utils_model
+from utils.swanlab_utils import finish_swanlab, init_swanlab, log_swanlab, wrap_writer
 
 
 def update_loss_dict(loss_dict, **losses):
@@ -45,7 +46,11 @@ os.makedirs(opt.save_root_dir, exist_ok=True)
 ##### ---- Logger ---- #####
 logger = utils_model.get_logger(opt.save_root_dir)
 writer = SummaryWriter(opt.save_root_dir)
+swanlab_on = init_swanlab(opt, stage='vq')
+writer = wrap_writer(writer, swanlab_on)
 logger.info(json.dumps(vars(opt), indent=4, sort_keys=True))
+if swanlab_on:
+    logger.info('SwanLab tracking enabled')
 
 unit_length = 2**opt.down_t
 if opt.dataname == 'InterHuman':
@@ -159,6 +164,15 @@ for nb_iter in tqdm(range(start_nb_iter, opt.warm_up_iter)):
         avg_commit /= opt.print_iter
 
         logger.info(f"Warmup. Iter {nb_iter} :  lr {current_lr:.5f} \t MCommit. {avg_commit:.5f} \t MPPL. {avg_perplexity:.2f} \t Recons.  {avg_recons:.5f}")
+        log_swanlab(
+            {
+                'Warmup/lr': current_lr,
+                'Warmup/commit': avg_commit,
+                'Warmup/perplexity': avg_perplexity,
+                'Warmup/recons': avg_recons,
+            },
+            step=nb_iter,
+        )
 
         avg_recons, avg_perplexity, avg_commit = 0., 0., 0.
 
@@ -291,3 +305,5 @@ for nb_iter in tqdm(range(start_nb_iter, opt.total_iter + 1)):
             best_matching,
             eval_wrapper=eval_wrapper,
         )
+
+finish_swanlab()

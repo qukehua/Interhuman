@@ -76,7 +76,7 @@ class Text2MotionDataset(data.Dataset):
             file_path_person2 = pjoin(self.data_root, "person2", motion_name + ".npy")
             text_path = file_path_person1.replace("motions_processed", "annots").replace("person1", "").replace("npy", "txt")
 
-            texts = [item.replace("\n", "") for item in open(text_path, "r").readlines()]
+            texts = [item.replace("\n", "") for item in open(text_path, "r", encoding="utf-8", errors="replace").readlines()]
             texts_swap = [
                 item.replace("\n", "").replace("left", "tmp").replace("right", "left").replace("tmp", "right").replace("clockwise", "tmp").replace("counterclockwise",
                                                                                                                                                    "clockwise").replace("tmp", "counterclockwise")
