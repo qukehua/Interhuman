@@ -99,7 +99,7 @@ class MotionEncoder(nn.Module):
 
 class InterCLIP(nn.Module):
 
-    def __init__(self, cfg):
+    def __init__(self, cfg, from_checkpoint=False):
         super().__init__()
         self.cfg = cfg
         self.latent_dim = cfg.LATENT_DIM
@@ -107,11 +107,16 @@ class InterCLIP(nn.Module):
 
         self.latent_dim = self.latent_dim
 
-        clip_model, _ = clip.load("ViT-L/14@336px", device="cpu", jit=False)
-
-        self.token_embedding = clip_model.token_embedding
-        self.positional_embedding = clip_model.positional_embedding
-        self.dtype = clip_model.dtype
+        if from_checkpoint:
+            # Both embeddings are stored in the full InterCLIP state dict.
+            self.token_embedding = nn.Embedding(49408, 768)
+            self.positional_embedding = nn.Parameter(torch.empty(77, 768))
+            self.dtype = torch.float32
+        else:
+            clip_model, _ = clip.load("ViT-L/14@336px", device="cpu", jit=False)
+            self.token_embedding = clip_model.token_embedding
+            self.positional_embedding = clip_model.positional_embedding
+            self.dtype = clip_model.dtype
         self.latent_scale = nn.Parameter(torch.Tensor([1]))
 
         set_requires_grad(self.token_embedding, False)

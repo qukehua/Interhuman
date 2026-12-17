@@ -68,6 +68,8 @@ def get_args_parser(is_train=False):
 
     from utils.swanlab_utils import add_swanlab_args
     add_swanlab_args(parser)
+    if not is_train:
+        parser.add_argument('--task', choices=['text', 'react-text', 'react'], default='text')
     
     ## generator
     parser.add_argument("--cond_scale", default=3, type=float, help="For classifier-free sampling - specifies the s parameter, as defined in the paper.")
