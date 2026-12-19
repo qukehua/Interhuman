@@ -10,10 +10,8 @@ class Embeddings:
         from models.evaluator.interhuman.t2m_eval_modules import InterCLIP
         from options.option_data import inter_clip_cfg
         path = Path(root) / 'eval_model' / 'interclip.ckpt'
-        types = [np.core.multiarray.scalar, np.dtype]
-        types.extend(type(np.dtype(t)) for t in ('float32', 'float64', 'int64'))
-        with torch.serialization.safe_globals(types):
-            state = torch.load(path, weights_only=True, map_location='cpu')['state_dict']
+        # torch 2.3 has no serialization.safe_globals; numpy scalars need weights_only=False.
+        state = torch.load(path, map_location='cpu')['state_dict']
         self.model = InterCLIP(inter_clip_cfg, from_checkpoint=True)
         self.model.load_state_dict({k.removeprefix('model.'): v for k, v in state.items()})
         self.model.to(device).eval()
