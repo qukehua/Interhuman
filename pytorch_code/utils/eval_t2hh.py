@@ -960,27 +960,50 @@ def evaluation_transformer_mask_test(
     return fid, diversity, R_precision, matching_score_pred, multimodality
 
 
-def predict_t2m_inter_human_reaction(motions, motion_lens, vq_model, trans, dataset,
-                                    text, m_tokens_len, time_steps, cond_scale, force_mask=False):
-    """InterDist R0. Reference in the shared frame, no ground-truth B or distances."""
-    batch = len(motions)
-    device = m_tokens_len.device
-    ids = torch.full((batch, trans.nbp, int(m_tokens_len.max())), trans.pad_id,
-                     dtype=torch.long, device=device)
-    for k, length in enumerate(motion_lens):
-        a = dataset.normalizer.forward(motions[k:k+1, :int(length)].cpu().numpy())
-        codes = vq_model.encode_single(torch.as_tensor(a, device=device, dtype=torch.float))
-        ids[k, :, :int(m_tokens_len[k])] = codes.reshape(trans.nbp, -1)
+def predict_t2m_inter_human_reaction(motion_norm, joint_dist, motions, motion_lens, vq_model, trans, dataset, text, m_tokens_len, time_steps, cond_scale):
+    assert len(m_tokens_len) == 96    
+    nbp = 5
+    pad_id = 8193
+    max_len = max(m_tokens_len)
+    
+    bs = motion_norm.shape[0]
+    m1_gt_ids = torch.ones((bs, nbp, max_len)).cuda().long() * pad_id  # [96, 5, 74]
+    motion_norm = torch.tensor(motion_norm).cuda().float()
+    joint_dist = torch.tensor(joint_dist).cuda().float()
+    for k in range(bs):
+        sm1_ids, sm2_ids, sd_ids = vq_model.encode(motion_norm[k:k+1, :motion_lens[k]], joint_dist[k:k+1, :motion_lens[k]])
+        sm1_ids = sm1_ids.reshape(sm1_ids.shape[0], nbp, -1)  # [1, 5, token_len]        
+        m1_gt_ids[k:k + 1, :, :sm1_ids.shape[-1]] = sm1_ids
+    
+    pred_ids_lst = trans.react(text, m1_gt_ids, m_tokens_len, time_steps, cond_scale, temperature=1)
+    m1_pred_ids, m2_pred_ids, dist_pred_ids = pred_ids_lst        
+    
+    def reformat_token(token, num_seq):
+        token_shape = token.shape
+        token = token[..., :num_seq].reshape(token_shape[0], -1)
+        return token
+    
+    bs, mot_length, d = motions.shape
+    pred_pose_eval1 = np.zeros_like(motions)
+    pred_pose_eval2 = np.zeros_like(motions)
+    for k in range(bs):
+        ######### [INFO] Eval by m_length
+        sm1_ids = reformat_token(m1_pred_ids[k:k + 1], int(m_tokens_len[k].item()))
+        sm2_ids = reformat_token(m2_pred_ids[k:k + 1], int(m_tokens_len[k].item()))
+        sd_ids = reformat_token(dist_pred_ids[k:k + 1], int(m_tokens_len[k].item()))
+        
+        # mot1_cidx, mot2_cidx, dist_cidx, mot_length
+        pred_pose1, pred_pose2 = vq_model.decode(sm1_ids, sm2_ids, sd_ids, motion_lens[k])
+        pred_pose1, pred_pose2 = pred_pose1.cpu().numpy(), pred_pose2.cpu().numpy()
+        
+        pred_pose1 = dataset.normalizer.backward(pred_pose1)
+        pred_pose2 = dataset.normalizer.backward(pred_pose2)
+        pred_pose_eval1[k:k + 1, :motion_lens[k], :] = pred_pose1
+        pred_pose_eval2[k:k + 1, :motion_lens[k], :] = pred_pose2
 
-    pred = trans.react([''] * batch if force_mask else text, ids, m_tokens_len,
-                       time_steps, cond_scale, force_mask=force_mask)
-    response = torch.zeros_like(motions, device=device)
-    for k, length in enumerate(motion_lens):
-        codes = [stream[k:k+1, :, :int(m_tokens_len[k])].flatten(1) for stream in pred]
-        _, b = vq_model.decode(*codes, int(length))
-        raw = dataset.normalizer.backward(b.cpu().numpy())
-        response[k:k+1, :int(length)] = torch.as_tensor(raw, device=device)
-    return motions.to(device), response
+    pred_pose_eval1 = torch.from_numpy(pred_pose_eval1).cuda()
+    pred_pose_eval2 = torch.from_numpy(pred_pose_eval2).cuda()
+    return pred_pose_eval1, pred_pose_eval2
 
 
 @torch.no_grad()
@@ -1037,14 +1060,14 @@ def evaluation_transformer_mask_reaction_test(
             if i < num_mm_batch:
                 motion_multimodality_batch = []
                 for _ in range(mm_num_repeats):
-                    pred_pose_eval1, pred_pose_eval2 = predict_t2m_inter_human_reaction(motion1, motion_lens, vq_model, trans, dataset, text, m_tokens_len, time_steps, cond_scale, force_mask)
+                    pred_pose_eval1, pred_pose_eval2 = predict_t2m_inter_human_reaction(motion_norm, joint_dist, motion1, motion_lens, vq_model, trans, dataset, text, m_tokens_len, time_steps, cond_scale)
                     
                     et_pred, em_pred = eval_wrapper.get_co_embeddings([name, text, pred_pose_eval1, pred_pose_eval2, motion_lens])
                     motion_multimodality_batch.append(em_pred.unsqueeze(1))
                 motion_multimodality_batch = torch.cat(motion_multimodality_batch, dim=1)  #(bs, 30, d)
                 motion_multimodality.append(motion_multimodality_batch)
             else:
-                pred_pose_eval1, pred_pose_eval2 = predict_t2m_inter_human_reaction(motion1, motion_lens, vq_model, trans, dataset, text, m_tokens_len, time_steps, cond_scale, force_mask)
+                pred_pose_eval1, pred_pose_eval2 = predict_t2m_inter_human_reaction(motion_norm, joint_dist, motion1, motion_lens, vq_model, trans, dataset, text, m_tokens_len, time_steps, cond_scale)               
                 et_pred, em_pred = eval_wrapper.get_co_embeddings([name, text, pred_pose_eval1, pred_pose_eval2, motion_lens])
 
         elif dataname == 'InterX':

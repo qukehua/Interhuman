@@ -106,6 +106,7 @@ trans_encoder = trans.MaskTransformer(
     cond_drop_prob=opt.cond_drop_prob,
     # clip_version="ViT-B/32",
     clip_version="ViT-L/14@336px",
+    e3=opt.e3,
 )
 
 ckpt = torch.load(opt.resume_trans, map_location='cpu')
@@ -127,16 +128,12 @@ top3 = []
 matching = []
 multi = []
 
-if opt.task != 'text' and opt.dataname != 'InterHuman':
-    raise ValueError('Reaction evaluation requires InterHuman')
-evaluate = (eval_t2hh.evaluation_transformer_mask_test if opt.task == 'text'
-            else eval_t2hh.evaluation_transformer_mask_reaction_test)
-replication_times = 20
+replication_times = 20 
 for i in tqdm(range(replication_times)):
-    best_fid, best_div, R_precision, best_matching, best_mm = evaluate(
+    best_fid, best_div, R_precision, best_matching, best_mm = eval_t2hh.evaluation_transformer_mask_test(
         opt.dataname, i, val_loader, net, trans_encoder,
         eval_wrapper=eval_wrapper, cond_scale=opt.cond_scale,
-        temperature=opt.temperature, topkr=opt.topkr, force_mask=opt.force_mask or opt.task == 'react',
+        temperature=opt.temperature, topkr=opt.topkr, force_mask=opt.force_mask,
     )
     fid.append(best_fid)
     div.append(best_div)

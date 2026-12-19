@@ -56,7 +56,7 @@ class VQVAE(nn.Module):
         self.quantizer = ResidualVQ(**rvqvae_config)
         self.quantizer_dist = ResidualVQ(**rvqvae_config)
     
-    def preprocess(self, x, joint_dist=None):
+    def preprocess(self, x, joint_dist):
         if self.dataname == "InterHuman":
             '''
             x: B, T, 22*3+22*3+21*6+4=262
@@ -70,8 +70,6 @@ class VQVAE(nn.Module):
             joints = torch.cat([pos, vel, rot, feet], dim=-1)  # B, T, 22, 3+3+6+4=16            
             joints = joints.permute(0, 3, 2, 1).float()  # B, D=12, J=22, T
             
-            if joint_dist is None:
-                return joints, None
             joint_dist = joint_dist.reshape([joint_dist.shape[0], joint_dist.shape[1], self.joints_num, -1])
             joint_dist = joint_dist.permute(0, 3, 2, 1).float()  # B, D=22, J=22, T
         else:
@@ -79,8 +77,6 @@ class VQVAE(nn.Module):
             joints = x.reshape(x.shape[0], x.shape[1], self.joints_num, -1)  # (bs*2, T, 56, 6)            
             joints = joints.permute(0, 3, 2, 1).float()
             
-            if joint_dist is None:
-                return joints, None
             joint_dist = joint_dist.reshape([joint_dist.shape[0], joint_dist.shape[1], 22, 22])
             joint_dist = joint_dist.permute(0, 3, 2, 1).float()  # (B, D, 56, T)
         
@@ -202,15 +198,6 @@ class HumanVQVAE(nn.Module):
 
     def forward(self, x, joint_dist, verbose=False):
         return self.vqvae(x, joint_dist, verbose)
-
-    @torch.no_grad()
-    def encode_single(self, x):
-        """Encode a normalized reference without a partner or distance input."""
-        if self.training:
-            raise RuntimeError('Call eval() before encoding a reference')
-        joints, _ = self.vqvae.preprocess(x)
-        latent = self.vqvae.encoder_mot(joints).flatten(2)
-        return self.vqvae.quantizer.quantize(latent)[..., 0]
     
     def encode(self, x, joint_dist):
         res = self.vqvae.encode(x, joint_dist)

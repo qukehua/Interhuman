@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch_geometric.nn.conv import SAGEConv
 
 from models.vq.resnet import Resnet
 from utils.paramUtil import t2m_edge_indices as edge_indices
@@ -32,7 +33,6 @@ class Encoder(nn.Module):
 
         self.gcn = gcn
         if self.gcn:
-            from torch_geometric.nn.conv import SAGEConv
             self.gcn_layer1 = SAGEConv(input_emb_width, width, project=True)
             self.gcn_act1 = nn.ReLU()
             self.gcn_layer2 = SAGEConv(width, width, project=True)
@@ -124,7 +124,6 @@ class Decoder(nn.Module):
         if not self.gcn:
             blocks.append(conv_layer(width, input_emb_width, 3, 1, 1))
         else:
-            from torch_geometric.nn.conv import SAGEConv
             self.gcn_layer1 = SAGEConv(width, width, project=True)
             self.gcn_act = nn.ReLU()
             self.gcn_layer2 = SAGEConv(width, input_emb_width, project=True)

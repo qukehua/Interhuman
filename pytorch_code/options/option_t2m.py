@@ -10,6 +10,8 @@ def get_args_parser(is_train=False):
     
     ## dataloader    
     parser.add_argument('--dataname', type=str, default='InterHuman', help='dataset directory')
+    parser.add_argument('--e3', action='store_true',
+                        help='InterHuman: interaction-aware motion masking and auxiliary contact head')
     parser.add_argument('--batch-size', default=48, type=int, help='batch size')
     parser.add_argument("--gpu_id", type=int, default=3, help='GPU id')
     parser.add_argument('--save_folder', type=str, default='results/', help='result are saved here')
@@ -68,8 +70,6 @@ def get_args_parser(is_train=False):
 
     from utils.swanlab_utils import add_swanlab_args
     add_swanlab_args(parser)
-    if not is_train:
-        parser.add_argument('--task', choices=['text', 'react-text', 'react'], default='text')
     
     ## generator
     parser.add_argument("--cond_scale", default=3, type=float, help="For classifier-free sampling - specifies the s parameter, as defined in the paper.")
@@ -78,6 +78,8 @@ def get_args_parser(is_train=False):
     parser.add_argument('--force_mask', action="store_true", help='True: mask out conditions')
     
     opt = parser.parse_args()
+    if opt.e3 and (opt.dataname != 'InterHuman' or opt.down_t != 2 or opt.stride_t != 2):
+        parser.error('--e3 requires the original InterHuman tokenizer (down_t=2, stride_t=2)')
     torch.cuda.set_device(opt.gpu_id)
 
     args = vars(opt)

@@ -10,6 +10,7 @@ from models.mask_transformer.cond_transformer import AdaLNModulation, modulate
 from models.mask_transformer.cond_transformer import CondTransformerDecoder
 from models.mask_transformer.cond_transformer import TextCondTransformerDecoderLayer, MotCondTransformerDecoderLayer
 from positional_encodings.torch_encodings import PositionalEncoding2D
+from models.mask_transformer.e3 import InteractionHead, interaction_mask
 
 
 class SpaTempPositionalEncoding(nn.Module):
@@ -87,6 +88,7 @@ class MaskTransformer(nn.Module):
         cond_drop_prob=0.1,
         clip_version=None,
         position_embedding='sine',
+        e3=False,
     ):
         super(MaskTransformer, self).__init__()
         print(f'latent_dim: {latent_dim}, ff_size: {ff_size}, nlayers: {num_layers}, nheads: {num_heads}, dropout: {dropout}')
@@ -154,6 +156,7 @@ class MaskTransformer(nn.Module):
             self.clip_version = clip_version
             self.clip_model = self.load_and_freeze_clip(clip_version)
         self.noise_schedule = cosine_schedule
+        self.contact_head = InteractionHead(self.embed_dim) if e3 else None
 
     def initialize_weights(self):
 
@@ -227,7 +230,7 @@ class MaskTransformer(nn.Module):
         else:
             return cond
 
-    def trans_forward(self, ids_lst, cond, cond_word, padding_mask, force_mask=False):
+    def trans_forward(self, ids_lst, cond, cond_word, padding_mask, force_mask=False, return_contact=False):
         # m1_ids, m2_ids, d_ids = ids_lst
         cond = self.mask_cond(cond, force_mask=force_mask)
         cond_word = self.mask_cond(cond_word, force_mask=force_mask)
@@ -270,6 +273,8 @@ class MaskTransformer(nn.Module):
         logits = logits.reshape(bs, self.nt, seqlen, self.nbp, -1)
         logits = logits.permute(0, 1, 3, 2, 4)  # (b, 3, 5, seqlen, num_tokens)
         logits_lst = [logits[:, i].reshape(bs * self.nbp, seqlen, -1) for i in range(self.nt)]
+        if return_contact:
+            return logits_lst, self.contact_head(x_ids)
         return logits_lst
 
     def _mask_tokens(self, x_ids, mask):
@@ -316,7 +321,7 @@ class MaskTransformer(nn.Module):
         motion_ids = self._mask_tokens(motion_ids, mask)
         return motion_ids, labels
 
-    def _prepare_tokens_part(self, ids, non_pad_mask):
+    def _prepare_tokens_part(self, ids, non_pad_mask, scores=None):
         '''
         ids: (bs, 5, seqlen)
         non_pad_mask: (bs, seqlen)
@@ -341,6 +346,9 @@ class MaskTransformer(nn.Module):
         # Positions to be MASKED must also be NON-PADDED
         mask = mask[:, None, :].repeat(1, nbp, 1)  # (b, 5, t)
         mask &= non_pad_mask
+        if scores is not None:
+            mask = interaction_mask(mask, non_pad_mask, scores)
+            return self._mask_tokens(ids, mask), torch.where(mask, ids, self.mask_id)
         labels = torch.where(mask, ids, self.mask_id)
         
         # The difference is that,
@@ -366,7 +374,7 @@ class MaskTransformer(nn.Module):
         motion_ids = torch.where(mask_mid, self.mask_id, motion_ids)
         return motion_ids, labels
 
-    def forward(self, m1_ids, m2_ids, d_ids, y, m_lens):
+    def forward(self, m1_ids, m2_ids, d_ids, y, m_lens, distances=None):
         '''
         :param ids_mot: (b, n)
         :param ids_glbm: (b, res_length)
@@ -394,12 +402,20 @@ class MaskTransformer(nn.Module):
             raise NotImplementedError("Unsupported condition mode!!!")
 
         non_pad_mask = lengths_to_mask(m_lens, ntokens)  #(b, t)
+        scores = (None, None)
+        if self.contact_head is not None:
+            if distances is None:
+                raise ValueError('E3 training needs InterHuman joint distances in metres')
+            scores, targets = self.contact_head.supervision(distances, non_pad_mask)
         ids_lst, labels_lst = [], []
-        for ids in [m1_ids, m2_ids, d_ids]:
-            ids, labels = self._prepare_tokens_part(ids, non_pad_mask)
+        for ids, score in zip((m1_ids, m2_ids, d_ids), (*scores, None)):
+            ids, labels = self._prepare_tokens_part(ids, non_pad_mask, score)
             ids_lst.append(ids.reshape(-1, ntokens))
             labels_lst.append(labels.reshape(-1, ntokens))
-        logits_lst = self.trans_forward(ids_lst, cond_vector, cond_word_vector, ~non_pad_mask, force_mask)
+        logits_lst = self.trans_forward(ids_lst, cond_vector, cond_word_vector, ~non_pad_mask,
+                                        force_mask, return_contact=self.contact_head is not None)
+        if self.contact_head is not None:
+            logits_lst, contact = logits_lst
 
         ce_loss, acc = 0, 0
         for labels, logits in zip(labels_lst, logits_lst):
@@ -408,6 +424,8 @@ class MaskTransformer(nn.Module):
             ce_loss = ce_loss + _ce_loss
             acc = acc + _acc
         ce_loss, acc = ce_loss / len(labels_lst), acc / len(labels_lst)
+        if self.contact_head is not None:
+            ce_loss = ce_loss + 0.1 * self.contact_head.loss(contact, targets, non_pad_mask)
 
         for i in range(len(logits_lst)):
             logits_lst[i] = logits_lst[i].reshape(-1, self.nbp, logits_lst[i].shape[1], logits_lst[i].shape[2])

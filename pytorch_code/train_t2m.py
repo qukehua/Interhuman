@@ -155,11 +155,20 @@ trans_encoder = trans.MaskTransformer(
     clip_dim=opt.clip_dim,
     cond_drop_prob=opt.cond_drop_prob,
     clip_version="ViT-L/14@336px",
+    e3=opt.e3,
 )
+
+if opt.e3:
+    # Keep the normalized distance stream for InterDist. Only E3 supervision uses metres.
+    normalizer = train_loader.dataset.normalizer
+    dist_mean = torch.as_tensor(normalizer.dist_mean, dtype=torch.float32, device=opt.device)
+    dist_std = torch.as_tensor(normalizer.dist_std, dtype=torch.float32, device=opt.device)
 
 start_nb_iter = 1
 if opt.resume_trans is not None:
     ckpt = torch.load(opt.resume_trans, map_location='cpu')
+    if ('contact_head.projection.weight' in ckpt['t2m_transformer']) != opt.e3:
+        raise ValueError('Checkpoint and --e3 flag do not match')
     trans_encoder.load_state_dict(ckpt['t2m_transformer'], strict=False)
     start_nb_iter = ckpt['nb_iter'] if 'nb_iter' in ckpt else 1
     logger.info(f'Loading transformer checkpoint from {opt.resume_trans} completed!, Nb_iter: [{start_nb_iter}]')
@@ -199,7 +208,9 @@ for nb_iter in tqdm(range(start_nb_iter, opt.total_iter + 1), position=0, leave=
     m_tokens_len = motion_len // unit_length
 
     # ce_loss, pred_id, acc, pred_lgm, logits_lm
-    loss_cls, pred_acc, logits_lst = trans_encoder(m1_tokens, m2_tokens, d_tokens, conds, m_tokens_len)
+    loss_cls, pred_acc, logits_lst = trans_encoder(
+        m1_tokens, m2_tokens, d_tokens, conds, m_tokens_len,
+        distances=joint_dist * dist_std + dist_mean if opt.e3 else None)
 
     ## global loss
     optimizer.zero_grad()
@@ -247,7 +258,9 @@ for nb_iter in tqdm(range(start_nb_iter, opt.total_iter + 1), position=0, leave=
                 m1_tokens, m2_tokens, d_tokens = net.encode(set_motion, joint_dist)  # m_tokens contains the token corresponding to pad
                 m_tokens_len = motion_len // unit_length
 
-                loss_cls, pred_acc, _ = trans_encoder(m1_tokens, m2_tokens, d_tokens, conds, m_tokens_len)
+                loss_cls, pred_acc, _ = trans_encoder(
+                    m1_tokens, m2_tokens, d_tokens, conds, m_tokens_len,
+                    distances=joint_dist * dist_std + dist_mean if opt.e3 else None)
 
                 val_cls_loss.append(loss_cls.item())
                 val_acc.append(pred_acc)
